@@ -1,14 +1,18 @@
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from pico_ioc import component
 
 from pico_server_auth.config import ServerAuthSettings
+
+_MLDSA_KEYS = {"ML-DSA-65": mldsa.MLDSA65PublicKey, "ML-DSA-87": mldsa.MLDSA87PublicKey}
 
 
 @component
 class WalletVerifier:
     """Verifies wallet signatures for challenge-response auth.
 
-    Supports ML-DSA-65 (FIPS 204), Ed25519, and secp256k1.
-    Each backend is loaded on first use to avoid hard dependencies.
+    ML-DSA-65 and ML-DSA-87 (FIPS 204) are enabled by default; Ed25519 and
+    secp256k1 are not post-quantum and have to be listed in the settings.
     """
 
     def __init__(self, settings: ServerAuthSettings):
@@ -18,8 +22,8 @@ class WalletVerifier:
         if algorithm not in self._supported:
             raise ValueError(f"unsupported wallet algorithm: {algorithm}")
 
-        if algorithm == "ML-DSA-65":
-            return self._verify_mldsa65(public_key, message, signature)
+        if algorithm in _MLDSA_KEYS:
+            return self._verify_mldsa(algorithm, public_key, message, signature)
         elif algorithm == "Ed25519":
             return self._verify_ed25519(public_key, message, signature)
         elif algorithm == "secp256k1":
@@ -28,43 +32,14 @@ class WalletVerifier:
             raise ValueError(f"no verifier for algorithm: {algorithm}")
 
     @staticmethod
-    def _verify_mldsa65(public_key: bytes, message: bytes, signature: bytes) -> bool:
-        # Try native SDK backend first
+    def _verify_mldsa(algorithm: str, public_key: bytes, message: bytes, signature: bytes) -> bool:
         try:
-            from dilithia_sdk.crypto import load_native_crypto_adapter
-
-            adapter = load_native_crypto_adapter()
-            if adapter is not None:
-                # SECURITY: verify over the EXACT message bytes. The
-                # signed message is an opaque nonce and may not be valid
-                # UTF-8; decoding it with errors="replace" would have
-                # verified a DIFFERENT (mangled) message than the one the
-                # signature actually covers — and could differ from the
-                # cryptography fallback below. Pass the raw bytes as hex
-                # so both backends check identical content.
-                return adapter.verify_message(
-                    public_key.hex(),
-                    message.hex(),
-                    signature.hex(),
-                )
-        except ImportError:
-            pass
-
-        # Fallback: cryptography lib (when FIPS 204 support is available)
-        # Verifies over the same exact ``message`` bytes as the native
-        # path above, so both backends check identical content.
-        try:
-            from cryptography.hazmat.primitives.asymmetric import mldsa
-
-            pk = mldsa.MLDSA65PublicKey.from_public_bytes(public_key)
-            pk.verify(signature, message)
+            _MLDSA_KEYS[algorithm].from_public_bytes(public_key).verify(signature, message)
             return True
-        except (ImportError, AttributeError):
-            pass
-        except Exception:
+        except UnsupportedAlgorithm as exc:
+            raise RuntimeError(f"{algorithm} needs a cryptography build with OpenSSL 3.5+") from exc
+        except (InvalidSignature, ValueError):
             return False
-
-        raise RuntimeError("ML-DSA-65 verification requires a compatible crypto backend")
 
     @staticmethod
     def _verify_ed25519(public_key: bytes, message: bytes, signature: bytes) -> bool:

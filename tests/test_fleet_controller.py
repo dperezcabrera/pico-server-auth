@@ -1,4 +1,3 @@
-import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -40,16 +39,11 @@ def _mint(client, body, secret=SECRET):
     return client.post("/api/v1/auth/fleet/sessions", json=body, headers=headers)
 
 
-def _decode(client, token):
-    key = client.get("/api/v1/auth/jwks").json()["keys"][0]
-    return jwt.decode(token, jwt.PyJWK(key), algorithms=["RS256"], audience="test", issuer="http://test")
-
-
-def test_mint_session_returns_valid_token(client):
+def test_mint_session_returns_valid_token(client, decode_with_jwks):
     r = _mint(client, {"session_id": "s1", "agent_id": "a1", "scope": "read"})
     assert r.status_code == 200
     data = r.json()
-    claims = _decode(client, data["session_token"])
+    claims = decode_with_jwks(client, data["session_token"])
     assert claims["sub"] == "s1"
     assert claims["session_id"] == "s1"
     assert claims["agent_id"] == "a1"
@@ -59,22 +53,22 @@ def test_mint_session_returns_valid_token(client):
     assert claims["exp"] - claims["iat"] == 120
 
 
-def test_mint_session_role_override_and_no_scope(client):
+def test_mint_session_role_override_and_no_scope(client, decode_with_jwks):
     r = _mint(client, {"session_id": "s2", "agent_id": "a2", "role": "worker"})
-    claims = _decode(client, r.json()["session_token"])
+    claims = decode_with_jwks(client, r.json()["session_token"])
     assert claims["role"] == "worker"
     assert "scope" not in claims
 
 
-def test_mint_session_ttl_clamped_to_minimum(client):
+def test_mint_session_ttl_clamped_to_minimum(client, decode_with_jwks):
     r = _mint(client, {"session_id": "s3", "agent_id": "a3", "ttl": 5})
-    claims = _decode(client, r.json()["session_token"])
+    claims = decode_with_jwks(client, r.json()["session_token"])
     assert claims["exp"] - claims["iat"] == 60
 
 
-def test_mint_session_ttl_clamped_to_ceiling(client):
+def test_mint_session_ttl_clamped_to_ceiling(client, decode_with_jwks):
     r = _mint(client, {"session_id": "s4", "agent_id": "a4", "ttl": 999_999})
-    claims = _decode(client, r.json()["session_token"])
+    claims = decode_with_jwks(client, r.json()["session_token"])
     assert claims["exp"] - claims["iat"] == 3600
 
 

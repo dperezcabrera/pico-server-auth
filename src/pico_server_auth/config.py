@@ -14,7 +14,11 @@ class ServerAuthSettings:
 
     issuer: str = "http://localhost:8100"
     audience: str = "pico"
-    algorithm: str = "RS256"
+    algorithm: str = "ML-DSA-87"
+    # Directory with the PEM keys: ``signing.pem`` signs (created on first
+    # start), other ``*.pem`` files only verify. Empty = in-memory key, so
+    # every restart invalidates the tokens.
+    key_dir: str = ""
     # Access token: a working day by default. Pair with the
     # refresh-token flow if you want shorter blast radius.
     access_token_expire_minutes: int = 480
@@ -28,7 +32,7 @@ class ServerAuthSettings:
     # the human-operator surface. Deployments that want a stricter
     # split (admin vs operator) can override.
     admin_role: str = "operator"
-    supported_wallet_algorithms: list[str] = field(default_factory=lambda: ["ML-DSA-65", "Ed25519", "secp256k1"])
+    supported_wallet_algorithms: list[str] = field(default_factory=lambda: ["ML-DSA-87", "ML-DSA-65"])
 
     # ── fleet session-token mint endpoint ────────────────────────
     # When set, ``POST /api/v1/auth/fleet/sessions`` is enabled and

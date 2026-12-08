@@ -16,12 +16,11 @@ Returns the JWKS (JSON Web Key Set) containing the public key used to sign JWTs.
 {
   "keys": [
     {
-      "kty": "RSA",
-      "kid": "pico-server-auth-1",
-      "alg": "RS256",
+      "kty": "AKP",
+      "kid": "<RFC 7638 thumbprint>",
+      "alg": "ML-DSA-87",
       "use": "sig",
-      "n": "<base64url-encoded RSA modulus>",
-      "e": "AQAB"
+      "pub": "<base64url-encoded ML-DSA public key>"
     }
   ]
 }
@@ -39,13 +38,13 @@ Request a challenge nonce for wallet authentication.
 
 ```json
 {
-  "address": "0xYourWalletAddress"
+  "address": "<sha256-of-public-key>"
 }
 ```
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `address` | `string` | Yes | Wallet address (opaque identifier) |
+| `address` | `string` | Yes | Wallet id: SHA-256 hex of the public key |
 
 **Response:** `200 OK`
 
@@ -79,7 +78,7 @@ Verify a wallet signature and issue JWT tokens.
 
 ```json
 {
-  "address": "0xYourWalletAddress",
+  "address": "<sha256-of-public-key>",
   "public_key": "hex-encoded-public-key",
   "signature": "hex-encoded-signature",
   "challenge": "the-challenge-nonce",
@@ -89,11 +88,11 @@ Verify a wallet signature and issue JWT tokens.
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `address` | `string` | Yes | — | Wallet address |
+| `address` | `string` | Yes | — | Wallet id: SHA-256 hex of the public key |
 | `public_key` | `string` | Yes | — | Hex-encoded public key |
 | `signature` | `string` | Yes | — | Hex-encoded signature of the challenge nonce |
 | `challenge` | `string` | Yes | — | The nonce from `/api/v1/auth/challenge` |
-| `algorithm` | `string` | No | `"ML-DSA-65"` | Signature algorithm: `"ML-DSA-65"`, `"Ed25519"`, or `"secp256k1"` |
+| `algorithm` | `string` | No | `"ML-DSA-65"` | Signature algorithm: one of `server_auth.supported_wallet_algorithms` |
 
 **Response:** `200 OK`
 
@@ -101,15 +100,15 @@ Verify a wallet signature and issue JWT tokens.
 {
   "access_token": "eyJhbGciOiJSUzI1NiIs...",
   "refresh_token": "eyJhbGciOiJSUzI1NiIs...",
-  "address": "0xYourWalletAddress",
+  "address": "<sha256-of-public-key>",
   "algorithm": "ML-DSA-65"
 }
 ```
 
 | Field | Type | Description |
 |---|---|---|
-| `access_token` | `string` | RS256 JWT access token |
-| `refresh_token` | `string` | RS256 JWT refresh token |
+| `access_token` | `string` | JWT access token (`server_auth.algorithm`) |
+| `refresh_token` | `string` | JWT refresh token (`server_auth.algorithm`) |
 | `address` | `string` | Wallet address (echo) |
 | `algorithm` | `string` | Algorithm used (echo) |
 
@@ -117,14 +116,14 @@ Verify a wallet signature and issue JWT tokens.
 
 ```json
 {
-  "sub": "0xYourWalletAddress",
+  "sub": "<sha256-of-public-key>",
   "iss": "http://localhost:8100",
   "aud": "pico",
   "iat": 1711612800,
   "exp": 1711613700,
   "role": "wallet",
   "algorithm": "ML-DSA-65",
-  "wallet_address": "0xYourWalletAddress"
+  "wallet_address": "<sha256-of-public-key>"
 }
 ```
 

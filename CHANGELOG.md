@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Added
+
+- ML-DSA-87 and ML-DSA-65 token issuing (RFC 9964), and ML-DSA-87 wallet signatures.
+- `server_auth.key_dir`: persistent signing keys with verification-only previous keys for rotation.
+
+### Changed
+
+- **Breaking:** default `algorithm` is `ML-DSA-87` (was `RS256`). Validators need pico-client-auth 0.8.0 or later.
+- **Breaking:** default `supported_wallet_algorithms` is `ML-DSA-87`, `ML-DSA-65`. Ed25519 and secp256k1 must be listed explicitly.
+- **Breaking:** the wallet id (`address`, `sub`, `wallet_address`) is the SHA-256 hex of the public key instead of the key itself, which made ML-DSA tokens 17-20 KB.
+- `kid` is the key thumbprint instead of the fixed `pico-server-auth-1`.
+- Requires `cryptography >= 48` and `pico-client-auth >= 0.8.0`.
+
+### Fixed
+
+- A disabled wallet algorithm answers 400 instead of 500.
+- Refresh tokens without `exp` are rejected.
+
+### Security
+
+- The undeclared `dilithia_sdk` backend, which took precedence over `cryptography` when installed, is removed.
+- Admin password login compares credentials in constant time.
+
 ## [0.2.2] - 2026-09-29
 
 ### Fixed

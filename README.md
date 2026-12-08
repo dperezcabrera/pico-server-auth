@@ -72,15 +72,18 @@ Client                    pico-server-auth
 
 ## Supported wallet algorithms
 
-| Algorithm | Type | Library |
-|-----------|------|---------|
-| ML-DSA-65 | Post-quantum lattice (FIPS 204) | `cryptography` |
-| Ed25519 | Edwards curve | `cryptography` |
-| secp256k1 | Elliptic curve (ECDSA) | `cryptography` |
+| Algorithm | Post-quantum | Enabled by default |
+|-----------|--------------|--------------------|
+| ML-DSA-87 | Yes (FIPS 204) | Yes |
+| ML-DSA-65 | Yes (FIPS 204) | Yes |
+| Ed25519 | No | No |
+| secp256k1 | No | No |
+
+Ed25519 and secp256k1 work only when listed in `server_auth.supported_wallet_algorithms`.
 
 ## Compatibility with pico-client-auth
 
-Tokens issued by pico-server-auth are standard JWT (RS256). pico-client-auth validates them by fetching JWKS from the `/api/v1/auth/jwks` endpoint.
+Tokens issued by pico-server-auth are JWTs signed with ML-DSA-87 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)) by default. pico-client-auth 0.8.0 or later validates them by fetching JWKS from the `/api/v1/auth/jwks` endpoint.
 
 **Same process**: pico-client-auth discovers the JWKS endpoint automatically (same FastAPI app).
 
@@ -113,13 +116,13 @@ The in-memory default is replaced automatically via `on_missing_selector`.
 server_auth:
   issuer: "http://localhost:8100"
   audience: "pico"
-  algorithm: "RS256"
+  algorithm: "ML-DSA-87"            # or ML-DSA-65, RS256
+  key_dir: "/var/lib/auth/keys"     # empty = in-memory key, tokens die on restart
   access_token_expire_minutes: 15
   challenge_ttl_seconds: 60
   supported_wallet_algorithms:
+    - "ML-DSA-87"
     - "ML-DSA-65"
-    - "Ed25519"
-    - "secp256k1"
 
   # ── v0.1.2: agent/fleet, revocation & mint audit ──
   admin_role: "operator"            # role stamped on password-login tokens

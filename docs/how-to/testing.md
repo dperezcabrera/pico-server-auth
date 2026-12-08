@@ -39,7 +39,7 @@ def app():
             "auth_client": {
                 "issuer": "http://testserver",
                 "audience": "test",
-                "jwks_url": "http://testserver/api/v1/auth/jwks",
+                "jwks_endpoint": "http://testserver/api/v1/auth/jwks",
             },
         })),
     )
@@ -85,14 +85,18 @@ async def test_protected_endpoint_with_token(client):
 ## Testing Wallet Auth Flow
 
 ```python
+import hashlib
+
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 
 @pytest.mark.asyncio
-async def test_wallet_auth_ed25519(client):
-    address = "0xTestWallet001"
+async def test_wallet_auth_mldsa65(client):
+    # The wallet id is the SHA-256 of the public key
+    private_key = MLDSA65PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes_raw()
+    address = hashlib.sha256(public_key).hexdigest()
 
     # 1. Request challenge
     resp = await client.post(
@@ -103,29 +107,23 @@ async def test_wallet_auth_ed25519(client):
     challenge = resp.json()["challenge"]
 
     # 2. Sign challenge
-    private_key = Ed25519PrivateKey.generate()
-    public_key = private_key.public_key()
-    message = challenge.encode("utf-8")
-    signature = private_key.sign(message)
-
-    public_key_hex = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
-    signature_hex = signature.hex()
+    signature_hex = private_key.sign(challenge.encode("utf-8")).hex()
 
     # 3. Verify and login
     resp = await client.post(
         "/api/v1/auth/sign-in",
         json={
             "address": address,
-            "public_key": public_key_hex,
+            "public_key": public_key.hex(),
             "signature": signature_hex,
             "challenge": challenge,
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     assert resp.status_code == 200
     data = resp.json()
     assert data["address"] == address
-    assert data["algorithm"] == "Ed25519"
+    assert data["algorithm"] == "ML-DSA-65"
     assert "access_token" in data
 
 
@@ -145,7 +143,7 @@ async def test_expired_challenge(client):
             "public_key": "aa" * 32,
             "signature": "bb" * 64,
             "challenge": "wrong-nonce",
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     assert resp.status_code == 401
@@ -163,6 +161,7 @@ from pico_server_auth import (
     TokenIssuer,
     WalletVerifier,
 )
+from pico_server_auth.mint_audit_store import InMemoryMintAuditStore
 
 
 def test_challenge_store():
@@ -181,7 +180,7 @@ def test_token_issuer():
         audience="test",
         access_token_expire_minutes=15,
     )
-    issuer = TokenIssuer(settings)
+    issuer = TokenIssuer(settings, InMemoryMintAuditStore())
 
     token = issuer.issue_access_token(subject="user@test.com", role="admin")
     assert isinstance(token, str)
@@ -189,5 +188,5 @@ def test_token_issuer():
 
     jwks = issuer.jwks()
     assert len(jwks["keys"]) == 1
-    assert jwks["keys"][0]["kid"] == "pico-server-auth-1"
+    assert jwks["keys"][0]["alg"] == "ML-DSA-87"
 ```

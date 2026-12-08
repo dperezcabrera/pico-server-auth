@@ -11,7 +11,8 @@ from pico_ioc import configured
 class ServerAuthSettings:
     issuer: str = "http://localhost:8100"
     audience: str = "pico"
-    algorithm: str = "RS256"
+    algorithm: str = "ML-DSA-87"
+    key_dir: str = ""
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
     challenge_ttl_seconds: int = 60
@@ -19,7 +20,7 @@ class ServerAuthSettings:
     admin_email: str = "admin@pico.local"
     admin_password: str = "admin"
     supported_wallet_algorithms: list[str] = field(
-        default_factory=lambda: ["ML-DSA-65", "Ed25519", "secp256k1"]
+        default_factory=lambda: ["ML-DSA-87", "ML-DSA-65"]
     )
 ```
 
@@ -29,14 +30,15 @@ class ServerAuthSettings:
 |---|---|---|---|
 | `issuer` | `str` | `"http://localhost:8100"` | JWT `iss` claim. Must match pico-client-auth's `issuer` setting. |
 | `audience` | `str` | `"pico"` | JWT `aud` claim. Must match pico-client-auth's `audience` setting. |
-| `algorithm` | `str` | `"RS256"` | JWT signing algorithm. Currently only `RS256` is fully implemented. |
+| `algorithm` | `str` | `"ML-DSA-87"` | JWT signing algorithm: `ML-DSA-87`, `ML-DSA-65` or `RS256`. |
+| `key_dir` | `str` | `""` | Directory with the signing keys (see the [JWKS guide](../user-guide/jwks.md)). Empty = in-memory key. |
 | `access_token_expire_minutes` | `int` | `15` | Access token lifetime in minutes. |
 | `refresh_token_expire_days` | `int` | `7` | Refresh token lifetime in days. |
 | `challenge_ttl_seconds` | `int` | `60` | How long a wallet challenge nonce remains valid. |
 | `auto_create_admin` | `bool` | `False` | Enable the `POST /api/v1/auth/login` password endpoint. |
 | `admin_email` | `str` | `"admin@pico.local"` | Email for admin password login. |
 | `admin_password` | `str` | `"admin"` | Password for admin password login. |
-| `supported_wallet_algorithms` | `list[str]` | `["ML-DSA-65", "Ed25519", "secp256k1"]` | Algorithms accepted by `WalletVerifier`. |
+| `supported_wallet_algorithms` | `list[str]` | `["ML-DSA-87", "ML-DSA-65"]` | Algorithms accepted by `WalletVerifier`. |
 
 ## Configuration via pico-boot
 
@@ -57,7 +59,7 @@ container = init(
             "refresh_token_expire_days": 14,
             "challenge_ttl_seconds": 120,
             "auto_create_admin": False,
-            "supported_wallet_algorithms": ["ML-DSA-65", "Ed25519"],
+            "supported_wallet_algorithms": ["ML-DSA-87", "Ed25519"],
         },
     })),
 )

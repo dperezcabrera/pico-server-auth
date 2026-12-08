@@ -1,20 +1,22 @@
-"""Example: wallet login flow (Ed25519).
+"""Example: wallet login flow (ML-DSA-65).
 
 Requires a running pico-server-auth instance.
 Run the standalone example first, then:
     python examples/wallet_login.py
 """
 
+import hashlib
+
 import httpx
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 BASE = "http://localhost:8100"
 
 
 def main():
-    sk = Ed25519PrivateKey.generate()
+    sk = MLDSA65PrivateKey.generate()
     pk = sk.public_key()
-    address = "0x" + pk.public_bytes_raw().hex()[:40]
+    address = hashlib.sha256(pk.public_bytes_raw()).hexdigest()  # the wallet id
 
     with httpx.Client() as client:
         # 1. Request challenge
@@ -34,7 +36,7 @@ def main():
                 "public_key": pk.public_bytes_raw().hex(),
                 "signature": signature.hex(),
                 "challenge": nonce,
-                "algorithm": "Ed25519",
+                "algorithm": "ML-DSA-65",
             },
         )
         r.raise_for_status()

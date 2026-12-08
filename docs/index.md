@@ -36,7 +36,7 @@ container = init(
         "auth_client": {
             "issuer": "http://localhost:8100",
             "audience": "my-app",
-            "jwks_url": "http://localhost:8100/api/v1/auth/jwks",
+            "jwks_endpoint": "http://localhost:8100/api/v1/auth/jwks",
         },
     })),
 )
@@ -56,9 +56,8 @@ This gives you:
 
 ## Supported Wallet Algorithms
 
-- **ML-DSA-65** — Post-quantum (NIST FIPS 204)
-- **Ed25519** — Edwards-curve Digital Signature Algorithm
-- **secp256k1** — Elliptic curve (ECDSA)
+- **ML-DSA-87** and **ML-DSA-65** — Post-quantum (NIST FIPS 204), enabled by default
+- **Ed25519** and **secp256k1** — not post-quantum, opt-in
 
 ## Next Steps
 

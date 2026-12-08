@@ -8,7 +8,7 @@ pico-server-auth provides three authentication modes, each suited to different u
 
 Challenge/verify flow for cryptographic wallet login. The client requests a challenge nonce, signs it with their private key, and submits the signature for verification. On success, the server issues a JWT.
 
-Supported algorithms: **ML-DSA-65**, **Ed25519**, **secp256k1**.
+Enabled by default: **ML-DSA-87**, **ML-DSA-65**. Opt-in: **Ed25519**, **secp256k1**.
 
 [Wallet Auth Guide](wallet-auth.md){ .md-button }
 

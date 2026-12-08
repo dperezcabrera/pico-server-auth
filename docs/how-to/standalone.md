@@ -44,7 +44,7 @@ api_container = init(
         "auth_client": {
             "issuer": "https://auth.example.com",
             "audience": "my-platform",
-            "jwks_url": "https://auth.example.com/api/v1/auth/jwks",
+            "jwks_endpoint": "https://auth.example.com/api/v1/auth/jwks",
         },
     })),
 )
@@ -80,7 +80,7 @@ When running multiple instances of the auth service:
     The default `InMemoryChallengeStore` is per-process. If a challenge is created on instance A, it cannot be validated on instance B. Use a [custom challenge store](custom-challenge-store.md) backed by Redis or a database.
 
 !!! warning "Shared keypair required"
-    `TokenIssuer` generates a new RSA keypair on each startup. If instances have different keys, tokens issued by one instance will fail validation against another's JWKS. In production, persist and share the keypair across instances.
+    Without `server_auth.key_dir` each instance generates its own key, so tokens issued by one fail against another's JWKS. In production point every instance at the same persistent `key_dir`.
 
 ## Health Check
 

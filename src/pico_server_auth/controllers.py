@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from typing import Any
 
 from fastapi import HTTPException
@@ -57,7 +59,7 @@ class AuthController:
     async def challenge(self, body: dict[str, Any]):
         """Request a challenge nonce for wallet auth.
 
-        Body: { "address": "0x..." }
+        Body: { "address": "<sha256 hex of the public key>" }
         Returns: { "challenge": "<nonce>", "ttl": 60 }
         """
         address = body.get("address")
@@ -75,11 +77,11 @@ class AuthController:
         """Verify wallet signature and issue JWT.
 
         Body: {
-            "address": "0x...",
+            "address": "<sha256 hex of the public key>",
             "public_key": "<hex>",
             "signature": "<hex>",
             "challenge": "<nonce>",
-            "algorithm": "ML-DSA-65" | "Ed25519" | "secp256k1"
+            "algorithm": one of server_auth.supported_wallet_algorithms
         }
         Returns: { "access_token": "...", "refresh_token": "...", "address": "..." }
         """
@@ -102,17 +104,21 @@ class AuthController:
         except ValueError:
             raise HTTPException(status_code=400, detail="invalid hex encoding")
 
-        if not self._verifier.verify(algorithm, public_key, message, signature):
+        try:
+            verified = self._verifier.verify(algorithm, public_key, message, signature)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not verified:
             raise HTTPException(status_code=401, detail="signature verification failed")
 
         # SECURITY: the authenticated identity MUST derive from the
         # VERIFIED public key, never from the client-supplied ``address``
         # (which is attacker-controlled and only used to look up the
-        # challenge). Canonical wallet id = hex of the verified public
-        # key bytes. If the client also sent an ``address`` we require it
+        # challenge). Canonical wallet id = SHA-256 of the verified public
+        # key bytes (the key itself would not fit in an HTTP header). If the client also sent an ``address`` we require it
         # to equal this derived value — a derived id, so a plain ``==``
         # comparison is sufficient (no secret involved).
-        wallet_id = public_key.hex()
+        wallet_id = hashlib.sha256(public_key).hexdigest()
         if address and address != wallet_id:
             raise HTTPException(
                 status_code=400,
@@ -194,7 +200,9 @@ class AuthController:
         if not self._settings.auto_create_admin:
             raise HTTPException(status_code=403, detail="password login disabled")
 
-        if email != self._settings.admin_email or password != self._settings.admin_password:
+        email_ok = hmac.compare_digest(email.encode(), self._settings.admin_email.encode())
+        password_ok = hmac.compare_digest(password.encode(), self._settings.admin_password.encode())
+        if not (email_ok and password_ok):
             raise HTTPException(status_code=401, detail="invalid credentials")
 
         access_token = self._issuer.issue_access_token(

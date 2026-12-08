@@ -24,12 +24,12 @@ container = init(
             "access_token_expire_minutes": 30,
             "refresh_token_expire_days": 7,
             "challenge_ttl_seconds": 120,
-            "supported_wallet_algorithms": ["ML-DSA-65", "Ed25519", "secp256k1"],
+            "supported_wallet_algorithms": ["ML-DSA-87", "ML-DSA-65"],
         },
         "auth_client": {
             "issuer": "http://localhost:8100",
             "audience": "my-app",
-            "jwks_url": "http://localhost:8100/api/v1/auth/jwks",
+            "jwks_endpoint": "http://localhost:8100/api/v1/auth/jwks",
         },
     })),
 )

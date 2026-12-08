@@ -6,8 +6,8 @@
 graph TB
     subgraph "pico-server-auth"
         AC[AuthController<br/>/auth/*]
-        TI[TokenIssuer<br/>RS256 JWT signing]
-        WV[WalletVerifier<br/>ML-DSA-65, Ed25519, secp256k1]
+        TI[TokenIssuer<br/>ML-DSA / RS256 JWT signing]
+        WV[WalletVerifier<br/>ML-DSA-65, ML-DSA-87]
         CS[ChallengeStore<br/>Nonce storage + TTL]
         SAS[ServerAuthSettings<br/>Configuration]
     end
@@ -96,7 +96,7 @@ sequenceDiagram
 
 ## Token Issuance
 
-`TokenIssuer` generates a fresh RSA-2048 keypair on startup (key ID: `pico-server-auth-1`). Access tokens include:
+`TokenIssuer` signs with ML-DSA-87 by default. The key, not the token header, decides the algorithm; key persistence and rotation are described in the [JWKS guide](user-guide/jwks.md). Signing keys come from `pico_client_auth.load_keys`, shared with the validator so ML-DSA (RFC 9964, not implemented by PyJWT) is verified in one place. Access tokens include:
 
 | Claim | Source |
 |---|---|
@@ -128,7 +128,7 @@ pico-server-auth
   +-- pico-ioc >= 2.3.3        (DI container, @component, @configured)
   +-- pico-fastapi              (@controller, @get, @post)
   +-- pico-client-auth          (@allow_anonymous decorator)
-  +-- cryptography              (RSA keys, ML-DSA-65, Ed25519, secp256k1)
+  +-- cryptography              (ML-DSA, RSA, Ed25519, secp256k1)
   +-- PyJWT                     (JWT encoding)
 ```
 

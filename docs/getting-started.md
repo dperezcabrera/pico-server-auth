@@ -20,8 +20,8 @@ This installs pico-server-auth along with its dependencies: `pico-ioc`, `pico-fa
 |---|---|
 | `ServerAuthSettings` | Configuration dataclass with `@configured(prefix="server_auth")`. Controls issuer, audience, token expiry, challenge TTL, and admin credentials. |
 | `AuthController` | FastAPI controller at `/auth` with endpoints for JWKS, challenge, wallet login, and password login. |
-| `TokenIssuer` | Generates RSA-2048 keypair at startup. Signs access and refresh JWTs. Exports JWKS. |
-| `WalletVerifier` | Verifies wallet signatures for ML-DSA-65, Ed25519, and secp256k1. |
+| `TokenIssuer` | Loads or generates the signing key (ML-DSA-87 by default). Signs access and refresh JWTs. Exports JWKS. |
+| `WalletVerifier` | Verifies wallet signatures for ML-DSA-65 and ML-DSA-87 (Ed25519 and secp256k1 opt-in). |
 | `ChallengeStore` | Protocol for challenge nonce storage. Default `InMemoryChallengeStore` uses TTL-based expiry. |
 | Embedded mode | pico-server-auth runs inside the same pico-boot process as your app. |
 | Standalone mode | pico-server-auth runs as a dedicated service; others fetch JWKS remotely. |
@@ -52,7 +52,7 @@ container = init(
         "auth_client": {
             "issuer": "http://localhost:8100",
             "audience": "my-app",
-            "jwks_url": "http://localhost:8100/api/v1/auth/jwks",
+            "jwks_endpoint": "http://localhost:8100/api/v1/auth/jwks",
         },
     })),
 )
@@ -95,7 +95,7 @@ config = {
     "auth_client": {
         "issuer": "https://auth.example.com",
         "audience": "my-platform",
-        "jwks_url": "https://auth.example.com/api/v1/auth/jwks",
+        "jwks_endpoint": "https://auth.example.com/api/v1/auth/jwks",
     },
 }
 ```

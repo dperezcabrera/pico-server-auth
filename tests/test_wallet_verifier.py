@@ -1,5 +1,8 @@
 import pytest
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import mldsa
 
+from pico_server_auth import wallet_verifier
 from pico_server_auth.config import ServerAuthSettings
 from pico_server_auth.wallet_verifier import WalletVerifier
 
@@ -98,72 +101,30 @@ def test_supported_algorithm_without_verifier_raises():
         verifier.verify("RSA-2048", b"pk", b"msg", b"sig")
 
 
-def _mldsa_or_skip():
-    try:
-        from cryptography.hazmat.primitives.asymmetric import mldsa
-    except ImportError:
-        pytest.skip("cryptography without ML-DSA support")
-    return mldsa
+@pytest.mark.parametrize("algorithm", ["ML-DSA-65", "ML-DSA-87"])
+def test_mldsa_signatures(algorithm):
+    key_class = getattr(mldsa, algorithm.replace("-", "") + "PrivateKey")
+    verifier = WalletVerifier(ServerAuthSettings())
+    secret = key_class.generate()
+    public = secret.public_key().public_bytes_raw()
+    signature = secret.sign(b"test challenge")
+    assert verifier.verify(algorithm, public, b"test challenge", signature) is True
+    assert verifier.verify(algorithm, public, b"another message", signature) is False
+    assert verifier.verify(algorithm, b"short", b"test challenge", signature) is False
 
 
-def test_mldsa65_valid_signature(verifier):
-    mldsa = _mldsa_or_skip()
-    sk = mldsa.MLDSA65PrivateKey.generate()
-    message = b"test challenge"
-    signature = sk.sign(message)
-    pk_bytes = sk.public_key().public_bytes_raw()
-    assert verifier.verify("ML-DSA-65", pk_bytes, message, signature) is True
+@pytest.mark.parametrize("algorithm", ["Ed25519", "secp256k1"])
+def test_classical_wallets_are_off_by_default(algorithm):
+    with pytest.raises(ValueError, match="unsupported"):
+        WalletVerifier(ServerAuthSettings()).verify(algorithm, b"pk", b"msg", b"sig")
 
 
-def test_mldsa65_invalid_signature(verifier):
-    mldsa = _mldsa_or_skip()
-    sk = mldsa.MLDSA65PrivateKey.generate()
-    pk_bytes = sk.public_key().public_bytes_raw()
-    assert verifier.verify("ML-DSA-65", pk_bytes, b"msg", b"garbage") is False
+def test_build_without_mldsa_raises(monkeypatch):
+    class NoBackend:
+        @staticmethod
+        def from_public_bytes(data):
+            raise UnsupportedAlgorithm("no ML-DSA")
 
-
-def _fake_dilithia(monkeypatch, adapter):
-    import sys
-    import types
-
-    crypto = types.ModuleType("dilithia_sdk.crypto")
-    crypto.load_native_crypto_adapter = lambda: adapter
-    pkg = types.ModuleType("dilithia_sdk")
-    pkg.crypto = crypto
-    monkeypatch.setitem(sys.modules, "dilithia_sdk", pkg)
-    monkeypatch.setitem(sys.modules, "dilithia_sdk.crypto", crypto)
-
-
-def test_mldsa65_native_adapter_gets_exact_hex(verifier, monkeypatch):
-    calls = {}
-
-    class Adapter:
-        def verify_message(self, pk_hex, msg_hex, sig_hex):
-            calls["args"] = (pk_hex, msg_hex, sig_hex)
-            return True
-
-    _fake_dilithia(monkeypatch, Adapter())
-    assert verifier.verify("ML-DSA-65", b"\x01", b"\x02", b"\x03") is True
-    assert calls["args"] == ("01", "02", "03")
-
-
-def test_mldsa65_null_native_adapter_falls_back(verifier, monkeypatch):
-    _fake_dilithia(monkeypatch, None)
-    mldsa = _mldsa_or_skip()
-    sk = mldsa.MLDSA65PrivateKey.generate()
-    message = b"test challenge"
-    signature = sk.sign(message)
-    assert verifier.verify("ML-DSA-65", sk.public_key().public_bytes_raw(), message, signature) is True
-
-
-def test_mldsa65_no_backend_raises(verifier, monkeypatch):
-    import sys
-
-    from cryptography.hazmat.primitives import asymmetric
-
-    monkeypatch.setitem(sys.modules, "dilithia_sdk", None)
-    monkeypatch.setitem(sys.modules, "dilithia_sdk.crypto", None)
-    monkeypatch.delattr(asymmetric, "mldsa", raising=False)
-    monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.asymmetric.mldsa", None)
+    monkeypatch.setitem(wallet_verifier._MLDSA_KEYS, "ML-DSA-65", NoBackend)
     with pytest.raises(RuntimeError, match="ML-DSA-65"):
-        verifier.verify("ML-DSA-65", b"pk", b"msg", b"sig")
+        WalletVerifier(ServerAuthSettings()).verify("ML-DSA-65", b"pk", b"msg", b"sig")

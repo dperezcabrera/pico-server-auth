@@ -16,15 +16,15 @@ Configure TTL via `server_auth.challenge_ttl_seconds`.
 400 — unsupported wallet algorithm: X
 ```
 
-Only algorithms listed in `server_auth.supported_wallet_algorithms` are accepted. Default: ML-DSA-65, Ed25519, secp256k1.
+Only algorithms listed in `server_auth.supported_wallet_algorithms` are accepted. Default: ML-DSA-87, ML-DSA-65.
 
-## ML-DSA-65 verification fails
+## ML-DSA verification fails
 
 ```
-RuntimeError: ML-DSA-65 verification requires a compatible crypto backend
+RuntimeError: ML-DSA-65 needs a cryptography build with OpenSSL 3.5+
 ```
 
-Install `cryptography>=44.0` when FIPS 204 ML-DSA support is available, or provide a custom `WalletVerifier` component with your own ML-DSA-65 implementation.
+The PyPI wheels of `cryptography>=48` include ML-DSA. A build against an older system OpenSSL does not.
 
 ## JWKS fetch failed (pico-client-auth)
 

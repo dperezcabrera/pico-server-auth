@@ -25,7 +25,7 @@ config = configuration(
                 "auto_create_admin": True,
                 "admin_email": "admin@example.com",
                 "admin_password": "changeme",
-                "supported_wallet_algorithms": ["ML-DSA-65", "Ed25519", "secp256k1"],
+                "supported_wallet_algorithms": ["ML-DSA-87", "ML-DSA-65"],
             },
         }
     )

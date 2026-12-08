@@ -2,7 +2,7 @@ import time
 import uuid
 from typing import Any
 
-from cryptography.hazmat.primitives import serialization
+from pico_client_auth import load_keys
 from pico_ioc import component
 
 from pico_server_auth.config import ServerAuthSettings
@@ -32,11 +32,9 @@ class TokenIssuer:
     ):
         self._settings = settings
         self._audit = audit
-        self._private_key: Any = None
-        self._public_key: Any = None
-        self._jwk: dict | None = None
-        self._kid: str = "pico-server-auth-1"
-        self._init_keys()
+        keys = load_keys(settings.algorithm, settings.key_dir)
+        self._signing_key = keys[0]
+        self._keys = {key.kid: key for key in keys}
 
     def _audit_mint(
         self,
@@ -78,27 +76,7 @@ class TokenIssuer:
                 exc_info=True,
             )
 
-    def _init_keys(self) -> None:
-        alg = self._settings.algorithm
-        if alg == "RS256":
-            from cryptography.hazmat.primitives.asymmetric import rsa
-
-            self._private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-            self._public_key = self._private_key.public_key()
-        elif alg in ("ML-DSA-65", "ML-DSA-87"):
-            # Post-quantum ISSUING is not implemented (wallet VERIFICATION of
-            # ML-DSA signatures is, see WalletVerifier). Failing here beats
-            # booting an issuer without keys that breaks on first login.
-            raise NotImplementedError(
-                f"token issuing with {alg} is not implemented yet; use RS256 "
-                f"(ML-DSA wallet verification is supported independently)"
-            )
-        else:
-            raise ValueError(f"unsupported token algorithm: {alg}")
-
     def issue_access_token(self, subject: str, role: str = "user", extra_claims: dict | None = None) -> str:
-        import jwt
-
         now = int(time.time())
         payload = {
             "sub": subject,
@@ -110,13 +88,7 @@ class TokenIssuer:
             "role": role,
             **(extra_claims or {}),
         }
-
-        pem = self._private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-        token = jwt.encode(payload, pem, algorithm="RS256", headers={"kid": self._kid})
+        token = self._signing_key.sign(payload)
         self._audit_mint(payload, kind="access")
         return token
 
@@ -131,21 +103,9 @@ class TokenIssuer:
         We DO inject a fresh ``jti`` if the caller didn't supply
         one, so every token in the system carries a unique ID and
         becomes individually revocable via the denylist."""
-        import jwt
-
         if "jti" not in payload:
             payload = {**payload, "jti": _new_jti()}
-        pem = self._private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-        token = jwt.encode(
-            payload,
-            pem,
-            algorithm="RS256",
-            headers={"kid": self._kid},
-        )
+        token = self._signing_key.sign(payload)
         self._audit_mint(payload, kind="sign")
         return token
 
@@ -160,24 +120,15 @@ class TokenIssuer:
         """
         import jwt
 
-        pub_pem = self._public_key.public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        payload = jwt.decode(
-            token,
-            pub_pem,
-            algorithms=["RS256"],
-            audience=self._settings.audience,
-            issuer=self._settings.issuer,
-        )
+        key = self._keys.get(jwt.get_unverified_header(token).get("kid"))
+        if key is None:
+            raise jwt.InvalidTokenError("unknown signing key")
+        payload = key.verify(token, audience=self._settings.audience, issuer=self._settings.issuer)
         if payload.get("type") != "refresh":
             raise ValueError("not a refresh token")
         return payload
 
     def issue_refresh_token(self, subject: str, role: str | None = None) -> str:
-        import jwt
-
         now = int(time.time())
         payload = {
             "sub": subject,
@@ -195,34 +146,13 @@ class TokenIssuer:
         if role is not None:
             payload["role"] = role
 
-        pem = self._private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-        token = jwt.encode(payload, pem, algorithm="RS256", headers={"kid": self._kid})
+        token = self._signing_key.sign(payload)
         self._audit_mint(payload, kind="refresh")
         return token
 
     def jwks(self) -> dict:
         """Returns JWKS for pico-client-auth to validate tokens.
 
-        When running in the same process, pico-client-auth can fetch
-        this from the /api/v1/auth/jwks endpoint or directly from this component.
+        The signing key comes first; the rest are previous keys still accepted.
         """
-        if self._jwk is None:
-            pub_numbers = self._public_key.public_numbers()
-            import base64
-
-            def _b64url(n: int, length: int) -> str:
-                return base64.urlsafe_b64encode(n.to_bytes(length, "big")).rstrip(b"=").decode()
-
-            self._jwk = {
-                "kty": "RSA",
-                "kid": self._kid,
-                "alg": "RS256",
-                "use": "sig",
-                "n": _b64url(pub_numbers.n, 256),
-                "e": _b64url(pub_numbers.e, 3),
-            }
-        return {"keys": [self._jwk]}
+        return {"keys": [dict(key.jwk) for key in self._keys.values()]}

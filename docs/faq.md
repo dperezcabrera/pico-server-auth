@@ -31,15 +31,14 @@ See [Custom Challenge Store](how-to/custom-challenge-store.md) for a full exampl
 
 ## Which wallet algorithms are supported?
 
-pico-server-auth supports three signature algorithms out of the box:
+| Algorithm | Post-quantum | Enabled by default |
+|-----------|--------------|--------------------|
+| ML-DSA-87 | Yes (FIPS 204) | Yes |
+| ML-DSA-65 | Yes (FIPS 204) | Yes |
+| Ed25519 | No | No |
+| secp256k1 | No | No |
 
-| Algorithm | Description | Library |
-|---|---|---|
-| **ML-DSA-65** | Post-quantum lattice-based (NIST FIPS 204) | `cryptography.hazmat.primitives.asymmetric.mldsa` |
-| **Ed25519** | Edwards-curve Digital Signature Algorithm | `cryptography.hazmat.primitives.asymmetric.ed25519` |
-| **secp256k1** | Elliptic curve (ECDSA) | `cryptography.hazmat.primitives.asymmetric.ec` |
-
-The set of accepted algorithms is controlled by `ServerAuthSettings.supported_wallet_algorithms`.
+Ed25519 and secp256k1 work only when listed in `server_auth.supported_wallet_algorithms`.
 
 ## Is pico-server-auth compatible with pico-client-auth?
 
@@ -47,7 +46,9 @@ Yes. Tokens issued by pico-server-auth are designed to be validated by pico-clie
 
 ## What signing algorithm does pico-server-auth use for JWTs?
 
-RS256 (RSA with SHA-256). A fresh RSA-2048 keypair is generated on each startup. The public key is exposed via the JWKS endpoint with key ID `pico-server-auth-1`.
+ML-DSA-87 by default; `server_auth.algorithm` also accepts `ML-DSA-65` and `RS256`. The public key is exposed via the JWKS endpoint, and the `kid` is its thumbprint.
+
+An ML-DSA-87 token is about 6.5 KB: check header limits in your proxies.
 
 ## Is password login enabled by default?
 
@@ -57,6 +58,6 @@ No. The `POST /api/v1/auth/login` endpoint requires `auto_create_admin: true` in
 
 pico-server-auth is designed around pico-boot's auto-discovery and dependency injection. While the individual components (`TokenIssuer`, `WalletVerifier`, etc.) can be instantiated manually, the recommended approach is to use pico-boot.
 
-## Why does TokenIssuer generate a new keypair on every startup?
+## Why are my tokens rejected after a restart?
 
-This is the default behavior for simplicity. In production, you may want to persist keys or use a key management service. The current design ensures zero-config startup at the cost of invalidating existing tokens on restart.
+Without `server_auth.key_dir` the signing key lives in memory. Set it to a persistent directory.

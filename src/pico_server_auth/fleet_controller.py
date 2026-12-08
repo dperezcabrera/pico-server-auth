@@ -8,7 +8,7 @@ configured via ``server_auth.fleet_mint_secret`` (env:
 endpoint entirely so a fresh deploy can't accidentally mint
 tokens for arbitrary subjects.
 
-Tokens emitted here are regular RS256 access tokens — pico-client-
+Tokens emitted here are regular access tokens — pico-client-
 auth (and any other JWKS-validating consumer) accepts them
 transparently. Claims:
 

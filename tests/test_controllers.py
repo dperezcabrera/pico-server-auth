@@ -1,5 +1,7 @@
+import hashlib
+
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pico_boot import init
@@ -45,8 +47,8 @@ def test_jwks_returns_keys(client):
     assert "keys" in data
     assert len(data["keys"]) == 1
     key = data["keys"][0]
-    assert key["kty"] == "RSA"
-    assert key["alg"] == "RS256"
+    assert key["kty"] == "AKP"
+    assert key["alg"] == "ML-DSA-87"
 
 
 # --- Challenge ---
@@ -69,13 +71,13 @@ def test_challenge_requires_address(client):
 # --- Wallet login ---
 
 
-def test_wallet_login_ed25519(client):
-    # The canonical wallet id is the verified public key hex; address must equal it.
-    sk = Ed25519PrivateKey.generate()
+def test_wallet_login_mldsa65(client):
+    # The canonical wallet id is the SHA-256 of the verified public key; address must equal it.
+    sk = MLDSA65PrivateKey.generate()
     pk = sk.public_key()
-    addr = pk.public_bytes_raw().hex()
+    addr = hashlib.sha256(pk.public_bytes_raw()).hexdigest()
 
-    # Get challenge (keyed by address == pubkey hex)
+    # Get challenge (keyed by the wallet id)
     r = client.post("/api/v1/auth/challenge", json={"address": addr})
     nonce = r.json()["challenge"]
 
@@ -86,10 +88,10 @@ def test_wallet_login_ed25519(client):
         "/api/v1/auth/sign-in",
         json={
             "address": addr,
-            "public_key": addr,
+            "public_key": pk.public_bytes_raw().hex(),
             "signature": signature.hex(),
             "challenge": nonce,
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     assert r.status_code == 200
@@ -97,7 +99,7 @@ def test_wallet_login_ed25519(client):
     assert "access_token" in data
     assert "refresh_token" in data
     assert data["address"] == addr
-    assert data["algorithm"] == "Ed25519"
+    assert data["algorithm"] == "ML-DSA-65"
 
 
 def test_wallet_login_address_pubkey_mismatch_rejected(client):
@@ -107,7 +109,7 @@ def test_wallet_login_address_pubkey_mismatch_rejected(client):
     r = client.post("/api/v1/auth/challenge", json={"address": victim})
     nonce = r.json()["challenge"]
 
-    attacker = Ed25519PrivateKey.generate()
+    attacker = MLDSA65PrivateKey.generate()
     signature = attacker.sign(nonce.encode("utf-8"))
 
     r = client.post(
@@ -117,14 +119,14 @@ def test_wallet_login_address_pubkey_mismatch_rejected(client):
             "public_key": attacker.public_key().public_bytes_raw().hex(),
             "signature": signature.hex(),
             "challenge": nonce,
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     assert r.status_code == 400
 
 
 def test_wallet_login_invalid_challenge(client):
-    sk = Ed25519PrivateKey.generate()
+    sk = MLDSA65PrivateKey.generate()
     pk = sk.public_key()
     signature = sk.sign(b"wrong")
 
@@ -135,7 +137,7 @@ def test_wallet_login_invalid_challenge(client):
             "public_key": pk.public_bytes_raw().hex(),
             "signature": signature.hex(),
             "challenge": "nonexistent",
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     assert r.status_code == 401
@@ -145,7 +147,7 @@ def test_wallet_login_invalid_signature(client):
     r = client.post("/api/v1/auth/challenge", json={"address": "0xbadsig"})
     nonce = r.json()["challenge"]
 
-    sk = Ed25519PrivateKey.generate()
+    sk = MLDSA65PrivateKey.generate()
     pk = sk.public_key()
     # Sign wrong message
     signature = sk.sign(b"wrong message")
@@ -157,7 +159,7 @@ def test_wallet_login_invalid_signature(client):
             "public_key": pk.public_bytes_raw().hex(),
             "signature": signature.hex(),
             "challenge": nonce,
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     assert r.status_code == 401
@@ -192,25 +194,20 @@ def test_password_login_wrong_email(client):
 # --- Token validation (verify JWKS + token work together) ---
 
 
-def test_issued_token_is_valid_jwt(client):
+def test_issued_token_is_valid_jwt(client, decode_with_jwks):
     r = client.post("/api/v1/auth/login", json={"email": "admin@test.com", "password": "secret"})
     token = r.json()["access_token"]
 
-    jwks = client.get("/api/v1/auth/jwks").json()
-    key = jwks["keys"][0]
-
-    import jwt
-
-    claims = jwt.decode(token, jwt.PyJWK(key), algorithms=["RS256"], audience="test", issuer="http://test")
+    claims = decode_with_jwks(client, token)
     assert claims["sub"] == "admin@test.com"
     # admin_role defaults to "operator" (configurable via server_auth.admin_role)
     assert claims["role"] == "operator"
 
 
-def test_wallet_token_has_wallet_claims(client):
-    sk = Ed25519PrivateKey.generate()
+def test_wallet_token_has_wallet_claims(client, decode_with_jwks):
+    sk = MLDSA65PrivateKey.generate()
     pk = sk.public_key()
-    addr = pk.public_bytes_raw().hex()
+    addr = hashlib.sha256(pk.public_bytes_raw()).hexdigest()
 
     r = client.post("/api/v1/auth/challenge", json={"address": addr})
     nonce = r.json()["challenge"]
@@ -221,23 +218,18 @@ def test_wallet_token_has_wallet_claims(client):
         "/api/v1/auth/sign-in",
         json={
             "address": addr,
-            "public_key": addr,
+            "public_key": pk.public_bytes_raw().hex(),
             "signature": signature.hex(),
             "challenge": nonce,
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     token = r.json()["access_token"]
 
-    jwks = client.get("/api/v1/auth/jwks").json()
-    key = jwks["keys"][0]
-
-    import jwt
-
-    claims = jwt.decode(token, jwt.PyJWK(key), algorithms=["RS256"], audience="test", issuer="http://test")
+    claims = decode_with_jwks(client, token)
     assert claims["sub"] == addr
     assert claims["role"] == "wallet"
-    assert claims["algorithm"] == "Ed25519"
+    assert claims["algorithm"] == "ML-DSA-65"
     assert claims["wallet_address"] == addr
 
 
@@ -251,7 +243,7 @@ def test_wallet_login_invalid_hex(client):
             "public_key": "not-hex",
             "signature": "zz",
             "challenge": nonce,
-            "algorithm": "Ed25519",
+            "algorithm": "ML-DSA-65",
         },
     )
     assert r.status_code == 400
@@ -267,14 +259,7 @@ def _login(client):
     return r.json()
 
 
-def _decode(client, token):
-    import jwt
-
-    key = client.get("/api/v1/auth/jwks").json()["keys"][0]
-    return jwt.decode(token, jwt.PyJWK(key), algorithms=["RS256"], audience="test", issuer="http://test")
-
-
-def test_refresh_rotates_tokens_and_preserves_role(client):
+def test_refresh_rotates_tokens_and_preserves_role(client, decode_with_jwks):
     tokens = _login(client)
 
     r = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
@@ -282,10 +267,10 @@ def test_refresh_rotates_tokens_and_preserves_role(client):
     data = r.json()
     assert data["refresh_token"] != tokens["refresh_token"]
 
-    access_claims = _decode(client, data["access_token"])
+    access_claims = decode_with_jwks(client, data["access_token"])
     assert access_claims["sub"] == "admin@test.com"
     assert access_claims["role"] == "operator"
-    refresh_claims = _decode(client, data["refresh_token"])
+    refresh_claims = decode_with_jwks(client, data["refresh_token"])
     assert refresh_claims["type"] == "refresh"
     assert refresh_claims["role"] == "operator"
 
@@ -357,9 +342,9 @@ def test_revoke_requires_jti(client):
     assert client.post("/api/v1/auth/revoke", json={"jti": ""}).status_code == 400
 
 
-def test_mints_reflect_revocation_status(client):
+def test_mints_reflect_revocation_status(client, decode_with_jwks):
     tokens = _login(client)
-    jti = _decode(client, tokens["access_token"])["jti"]
+    jti = decode_with_jwks(client, tokens["access_token"])["jti"]
 
     items = client.get("/api/v1/auth/mints").json()["items"]
     mine = next(e for e in items if e["jti"] == jti)
@@ -375,3 +360,21 @@ def test_mints_respects_limit(client):
     _login(client)
     _login(client)
     assert len(client.get("/api/v1/auth/mints", params={"limit": 1}).json()["items"]) == 1
+
+
+def test_wallet_login_disabled_algorithm_is_a_client_error(client):
+    r = client.post("/api/v1/auth/challenge", json={"address": "aa"})
+    body = {"address": "aa", "public_key": "aa", "signature": "aa", "challenge": r.json()["challenge"]}
+    r = client.post("/api/v1/auth/sign-in", json={**body, "algorithm": "Ed25519"})
+    assert r.status_code == 400
+    assert "unsupported" in r.json()["detail"]
+
+
+def test_wallet_token_fits_in_a_header(client):
+    sk = MLDSA65PrivateKey.generate()
+    public = sk.public_key().public_bytes_raw()
+    addr = hashlib.sha256(public).hexdigest()
+    nonce = client.post("/api/v1/auth/challenge", json={"address": addr}).json()["challenge"]
+    body = {"address": addr, "public_key": public.hex(), "signature": sk.sign(nonce.encode()).hex()}
+    r = client.post("/api/v1/auth/sign-in", json={**body, "challenge": nonce, "algorithm": "ML-DSA-65"})
+    assert len("Authorization: Bearer " + r.json()["access_token"]) < 8192
